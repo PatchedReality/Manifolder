@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { validateSnapshot, captureCameraDistance } from './capture-contract.js';
+import { validateSnapshot } from './capture-contract.js';
+import { fitCaptureCamera } from './capture-camera.js';
+import { Box3, PerspectiveCamera, Vector3 } from 'three';
 const target = { fabricId: 'fabric-1', campusId: '11' };
 const leaf = (id) => ({ record: { sID: 'RMTObject', twObjectIx: id, nChildren: 0 }, children: [] });
 const snapshot = () => ({ target, scopeId: 'capture', resourceRoot: 'https://assets.example/', root: leaf(11) });
@@ -19,11 +21,22 @@ test('node limit and malformed child counts cannot certify closure', () => {
  assert.throws(()=>validateSnapshot(target,s), /incomplete/);
  assert.throws(()=>validateSnapshot(target,snapshot(),0), /limit/);
 });
-test('camera fits horizontal and vertical bounds without a distance cap', () => {
- const tall=captureCameraDistance(100,60,16/9);
- const narrow=captureCameraDistance(100,60,0.25);
- assert.ok(narrow>tall); assert.ok(captureCameraDistance(100000,60,16/9)>5000);
- assert.throws(()=>captureCameraDistance(0,60,1), /geometry/);
+test('camera keeps every bounding corner inside the frame, including distant outliers', () => {
+  for (const size of [[5000, 2, 300], [1, 900, 20], [75, 35, 100000], [5, 0, 5]]) {
+    for (const aspect of [16/9, 0.25]) {
+      const min = new Vector3(300, -20, -4500);
+      const max = min.clone().add(new Vector3(...size));
+      const camera = new PerspectiveCamera(60);
+      fitCaptureCamera(camera, new Box3(min, max), aspect);
+      let extent = 0;
+      for (const x of [min.x, max.x]) for (const y of [min.y, max.y]) for (const z of [min.z, max.z]) {
+        const p = new Vector3(x, y, z).project(camera);
+        extent = Math.max(extent, Math.abs(p.x), Math.abs(p.y));
+        assert.ok(p.z > -1 && p.z < 1);
+      }
+      assert.ok(Math.abs(extent - 0.92) < 1e-6);
+    }
+  }
 });
 
 test('counts resources on descendants even when UI marks them hidden or collapsed', () => {

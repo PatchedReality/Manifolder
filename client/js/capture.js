@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { Model } from './model.js';
 import { ViewResource } from './view-resource.js';
-import { validateSnapshot, captureCameraDistance } from './capture-contract.js';
+import { validateSnapshot } from './capture-contract.js';
+import { fitCaptureCamera } from './capture-camera.js';
 
 const revision = typeof CAPTURE_REVISION === 'undefined' ? 'unbuilt' : CAPTURE_REVISION;
 let used = false;
@@ -42,14 +43,7 @@ async function capture(request) {
   if (!meshCount || bounds.isEmpty()) throw new Error('capture_no_geometry');
   const center = bounds.getCenter(new THREE.Vector3());
   const size = bounds.getSize(new THREE.Vector3());
-  const radius = size.length() / 2;
-  const distance = captureCameraDistance(radius, view.camera.fov, 640 / 360);
-  view.camera.aspect = 640 / 360;
-  view.camera.near = Math.max(0.001, (distance - radius) / 10);
-  view.camera.far = (distance + radius) * 2;
-  view.camera.position.copy(center).add(new THREE.Vector3(1, 0.65, 1).normalize().multiplyScalar(distance));
-  view.camera.lookAt(center);
-  view.camera.updateProjectionMatrix();
+  const distance = fitCaptureCamera(view.camera, bounds, 640 / 360);
   view.keyLight.position.copy(center).add(new THREE.Vector3(1, 2, 1).normalize().multiplyScalar(distance));
   view._fitShadowCamera(size, center);
   await document.fonts.ready;
